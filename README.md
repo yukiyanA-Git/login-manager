@@ -28,7 +28,7 @@ PCでのログイン作業を爆速化する軽量Windowsデスクトップア�
 ## 📁 開発・ビルド方法
 ```bash
 # ライブラリのインストール
-pip install PySide6 cryptography Pillow requests winrt-Windows.Media.Ocr winrt-Windows.Security.Credentials.UI winrt-Windows.Foundation
+pip install -r requirements.txt
 
 # アプリの起動
 python main.py

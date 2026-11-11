@@ -3,10 +3,50 @@ import os
 import json
 import csv
 import difflib
+import ctypes
+from ctypes import wintypes
 from typing import List, Dict, Optional
 from cryptography.fernet import Fernet
 from firebase_client import FirebaseClient, get_persistent_data_dir
 from logo_matcher import match_logo_image
+
+class DATA_BLOB(ctypes.Structure):
+    _fields_ = [
+        ('cbData', wintypes.DWORD),
+        ('pbData', ctypes.POINTER(ctypes.c_byte))
+    ]
+
+def _dpapi_protect(data: bytes) -> bytes:
+    """Encrypts bytes using Windows DPAPI (CryptProtectData)."""
+    if sys.platform != "win32":
+        return data
+    in_buf = ctypes.create_string_buffer(data)
+    in_blob = DATA_BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_byte)))
+    out_blob = DATA_BLOB()
+    if not ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(in_blob), "LoginManagerKey", None, None, None, 0, ctypes.byref(out_blob)
+    ):
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+def _dpapi_unprotect(data: bytes) -> bytes:
+    """Decrypts bytes using Windows DPAPI (CryptUnprotectData)."""
+    if sys.platform != "win32":
+        return data
+    in_buf = ctypes.create_string_buffer(data)
+    in_blob = DATA_BLOB(len(data), ctypes.cast(in_buf, ctypes.POINTER(ctypes.c_byte)))
+    out_blob = DATA_BLOB()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+        ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)
+    ):
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
 
 DATA_DIR = get_persistent_data_dir()
 KEY_FILE = os.path.join(DATA_DIR, "vault_key.key")
@@ -20,105 +60,104 @@ class CryptoVault:
         self.accounts: List[Dict] = []
         self.load_vault()
 
+    def _save_protected_key(self, raw_key: bytes):
+        try:
+            protected_data = b"DPAPI:" + _dpapi_protect(raw_key)
+            with open(KEY_FILE, "wb") as f:
+                f.write(protected_data)
+        except Exception as e:
+            print(f"Warning: Failed to protect key with DPAPI, saving raw key fallback: {e}")
+            with open(KEY_FILE, "wb") as f:
+                f.write(raw_key)
+
     def _get_or_create_key(self) -> bytes:
         if os.path.exists(KEY_FILE):
             with open(KEY_FILE, "rb") as f:
-                return f.read()
+                content = f.read()
+            if content.startswith(b"DPAPI:"):
+                try:
+                    return _dpapi_unprotect(content[6:])
+                except Exception as e:
+                    print(f"Error decrypting DPAPI key: {e}")
+                    raise
+            else:
+                # Legacy unencrypted key: migrate to DPAPI protected key
+                raw_key = content
+                self._save_protected_key(raw_key)
+                return raw_key
 
         exe_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(__file__)
         legacy_key_path = os.path.join(exe_dir, "vault_key.key")
         if os.path.exists(legacy_key_path):
             with open(legacy_key_path, "rb") as f:
-                key = f.read()
-            with open(KEY_FILE, "wb") as f:
-                f.write(key)
-            return key
+                raw_key = f.read()
+            self._save_protected_key(raw_key)
+            return raw_key
 
-        key = Fernet.generate_key()
-        with open(KEY_FILE, "wb") as f:
-            f.write(key)
-        return key
+        raw_key = Fernet.generate_key()
+        self._save_protected_key(raw_key)
+        return raw_key
 
     def _get_default_sample_accounts(self) -> List[Dict]:
         return [
             {
                 "id": "acc_001",
-                "name": "楽天市場",
-                "alias1": "楽天Ichiba",
-                "alias2": "",
+                "name": "サンプルWebサービス",
+                "alias1": "サンプルポータル",
+                "alias2": "ポータル別名",
                 "field1_name": "会員番号",
-                "field1_value": "RK-998877",
+                "field1_value": "SAMPLE-001",
                 "field2_name": "",
                 "field2_value": "",
-                "username": "rakuten_user@example.com",
-                "password": "RakutenPass2026!",
+                "username": "sample_user@example.com",
+                "password": "password123",
                 "security_level": 1,
                 "category": "ショッピング",
-                "notes": "ポイントカード会員アカウント",
+                "notes": "サンプルアカウント（記入例）",
                 "sec_question": "",
                 "sec_answer": "",
-                "url": "https://www.rakuten.co.jp",
-                "aliases": ["楽天市場", "楽天ichiba", "会員番号", "rk-998877"],
+                "url": "https://example.com/shopping",
+                "aliases": ["サンプルwebサービス", "サンプルポータル", "ポータル別名", "会員番号", "sample-001"],
                 "logo_image": ""
             },
             {
                 "id": "acc_002",
-                "name": "SBI証券",
-                "alias1": "SBIネット証券",
+                "name": "サンプル金融サービス",
+                "alias1": "サンプル証券",
                 "alias2": "",
-                "field1_name": "取引暗号コード",
-                "field1_value": "1234",
+                "field1_name": "暗証コード",
+                "field1_value": "9999",
                 "field2_name": "口座番号",
-                "field2_value": "889900",
-                "username": "sbi_account_8899",
-                "password": "SBIStrictSecuredPass#999",
+                "field2_value": "SAMPLE-8888",
+                "username": "sample_finance@example.com",
+                "password": "SampleSecurePass#123",
                 "security_level": 3,
                 "category": "金融・資産",
-                "notes": "セキュリティレベル高設定",
+                "notes": "高セキュリティ設定例（秘密の質問サンプル付き）",
                 "sec_question": "母親の旧姓",
-                "sec_answer": "田中",
-                "url": "https://www.sbisec.co.jp",
-                "aliases": ["sbi証券", "sbiネット証券", "1234", "889900"],
+                "sec_answer": "佐藤",
+                "url": "https://example.com/finance",
+                "aliases": ["サンプル金融サービス", "サンプル証券", "9999", "sample-8888"],
                 "logo_image": ""
             },
             {
                 "id": "acc_003",
-                "name": "Sansan",
-                "alias1": "Eight",
-                "alias2": "Sansan名刺",
-                "field1_name": "名刺ID",
-                "field1_value": "CARD-88",
+                "name": "ダミービジネスツール",
+                "alias1": "ツール別名1",
+                "alias2": "ツール別名2",
+                "field1_name": "契約番号",
+                "field1_value": "BIZ-12345",
                 "field2_name": "",
                 "field2_value": "",
-                "username": "user_sansan@example.com",
-                "password": "SansanPassword#2026",
+                "username": "biz_user@example.com",
+                "password": "dummy_pass_456",
                 "security_level": 1,
                 "category": "ビジネス",
-                "notes": "名刺管理サービスEight連携",
+                "notes": "業務ツール設定例",
                 "sec_question": "",
                 "sec_answer": "",
-                "url": "https://8card.net",
-                "aliases": ["sansan", "eight", "sansan名刺", "card-88"],
-                "logo_image": ""
-            },
-            {
-                "id": "acc_004",
-                "name": "マネーフォワード",
-                "alias1": "MFクラウド",
-                "alias2": "マネーフォワードME",
-                "field1_name": "契約番号",
-                "field1_value": "MF-771122",
-                "field2_name": "",
-                "field2_value": "",
-                "username": "finance_user@example.com",
-                "password": "MoneyForwardStrictPass$99",
-                "security_level": 3,
-                "category": "金融・資産",
-                "notes": "暗号化資産口座連携済み",
-                "sec_question": "ペットの名前",
-                "sec_answer": "ポチ",
-                "url": "https://moneyforward.com",
-                "aliases": ["マネーフォワード", "mfクラウド", "マネーフォワードme", "mf-771122"],
+                "url": "https://example.com/biz",
+                "aliases": ["ダミービジネスツール", "ツール別名1", "ツール別名2", "契約番号", "biz-12345"],
                 "logo_image": ""
             }
         ]

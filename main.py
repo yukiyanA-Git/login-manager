@@ -48,14 +48,17 @@ def ensure_icon_file(target_dir: str) -> str:
         pixmap.save(icon_path, "PNG")
     return icon_path
 
-def generate_sample_csv(target_dir: str):
-    csv_path = os.path.join(target_dir, "sample_import_passwords.csv")
-    headers = ["会社名", "製品名1", "製品名2", "ID", "パスワード", "セキュリティレベル", "備考", "秘密の質問", "秘密の答え", "カテゴリー", "URL"]
+def ensure_import_template_csv(target_dir: str):
+    csv_path = os.path.join(target_dir, "import_template.csv")
+    headers = [
+        "会社名", "製品名1/別名1", "製品名2/別名2", "ID", "パスワード", "セキュリティレベル",
+        "第3項目タイトル", "第3項目文字列", "第4項目タイトル", "第4項目文字列",
+        "備考", "秘密の質問", "秘密の答え", "カテゴリー", "URL"
+    ]
     rows = [
-        ["楽天市場", "楽天Ichiba", "", "rakuten_user@example.com", "RakutenPass2026!", "1", "ポイントカード会員", "", "", "ショッピング", "https://www.rakuten.co.jp"],
-        ["SBI証券", "SBIネット証券", "", "sbi_account_8899", "SBIStrictSecuredPass#999", "3", "取引暗号コード: 1234", "母親の旧姓", "田中", "金融・資産", "https://www.sbisec.co.jp"],
-        ["Sansan", "Eight", "Sansan名刺", "user_sansan@example.com", "SansanPassword#2026", "1", "名刺管理サービスEight", "", "", "ビジネス", "https://8card.net"],
-        ["マネーフォワード", "MFクラウド", "マネーフォワードME", "finance_user@example.com", "MoneyForwardStrictPass$99", "3", "暗号化資産口座連携済み", "ペットの名前", "ポチ", "金融・資産", "https://moneyforward.com"]
+        ["サンプルWebサービス", "サンプルポータル", "ポータル別名", "sample_user@example.com", "password123", "1", "会員番号", "SAMPLE-001", "", "", "サンプルアカウント（記入例）", "", "", "ショッピング", "https://example.com/shopping"],
+        ["サンプル金融サービス", "サンプル証券", "", "sample_finance@example.com", "SampleSecurePass#123", "3", "暗証コード", "9999", "口座番号", "SAMPLE-8888", "高セキュリティ設定例", "母親の旧姓", "佐藤", "金融・資産", "https://example.com/finance"],
+        ["ダミービジネスツール", "ツール別名1", "ツール別名2", "biz_user@example.com", "dummy_pass_456", "1", "契約番号", "BIZ-12345", "", "", "業務ツール設定例", "", "", "ビジネス", "https://example.com/biz"]
     ]
     with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
@@ -86,7 +89,7 @@ def main():
 
     app_dir = os.path.dirname(os.path.abspath(__file__))
     icon_file = ensure_icon_file(app_dir)
-    generate_sample_csv(app_dir)
+    ensure_import_template_csv(app_dir)
 
     log_msg("[Init] Initializing CryptoVault, Overlay, ManagerWindow...")
     vault = CryptoVault()

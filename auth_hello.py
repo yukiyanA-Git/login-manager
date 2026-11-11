@@ -26,7 +26,7 @@ class FallbackAuthDialog(QDialog):
 
         self.pin_input = QLineEdit()
         self.pin_input.setEchoMode(QLineEdit.Password)
-        self.pin_input.setPlaceholderText("予備マスターPINを入力 (初期: 1234)")
+        self.pin_input.setPlaceholderText("予備マスターPINを入力")
         self.pin_input.returnPressed.connect(self.verify_pin)
         layout.addWidget(self.pin_input)
 
@@ -52,7 +52,7 @@ class FallbackAuthDialog(QDialog):
         self.setLayout(layout)
 
     def show_hint(self):
-        hint = self.firebase.master_pin_hint or "ヒントは未設定です (初期: 1234)"
+        hint = self.firebase.master_pin_hint or "ヒントは未設定です。"
         QMessageBox.information(self, "PINの思い出せるヒント", f"登録されているPINのヒント:\n\n💡 {hint}")
 
     def verify_pin(self):

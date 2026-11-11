@@ -1,0 +1,14 @@
+# LoginManager core dependencies
+PySide6>=6.5.0
+cryptography>=41.0.0
+Pillow>=10.0.0
+requests>=2.31.0
+pywin32>=306
+
+# Optional Windows WinRT runtime modules (OCR / Windows Hello)
+# winrt-Windows.Media.Ocr; sys_platform == 'win32'
+# winrt-Windows.Security.Credentials.UI; sys_platform == 'win32'
+# winrt-Windows.Foundation; sys_platform == 'win32'
+
+# Packaging
+# pyinstaller>=6.0.0

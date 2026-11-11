@@ -21,13 +21,19 @@ wheels/
 .installed.cfg
 *.egg
 
-# PyInstaller
+# PyInstaller & Distribution
 *.manifest
 *.spec
+dist/
+build/
+*.zip
 
 # Personal / Private Data
 vault_data.json
+vault_key.key
+*.key
 *.log
+COMPLETE_ARCHIVE.md
 
 # Environments
 .env

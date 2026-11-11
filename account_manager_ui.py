@@ -53,16 +53,16 @@ class DataMigrationHelpDialog(QDialog):
             <li><b>【新PCでの操作】</b>: 新しいPCにLoginManagerをインストール後、管理画面の <b>[📥 CSV一括取り込み]</b> をクリックして先ほどのファイルを選択します。一秒で全データが復元されます！</li>
         </ul>
 
-        <h3>☁️ 方法2. オンデマンド・クラウドバックアップを使ったお引っ越し</h3>
-        <p>USBメモリが手元にない場合や、定期的なオンラインバックアップとして活用できます。</p>
+        <h3>📱 方法2. 他端末・スマホ連携について</h3>
+        <p>セキュリティおよびプライバシー保護のため、外部サーバーを介するクラウド同期は停止されています。</p>
         <ul>
-            <li><b>【旧PCでの操作】</b>: 管理画面の <b>[☁️ クラウドへ保存]</b> を押し、マスターPINとGoogleメールアドレスを入力して保存します。<b>※保存完了後通信は即座に完全自動切断されます。</b></li>
-            <li><b>【新PCでの操作】</b>: 新PCの管理画面で <b>[☁️ クラウドから復元]</b> を押し、同じGoogleアドレスとマスターPINを入力するだけで復元完了です。</li>
+            <li><b>【端末間移行】</b>: 現在は最も確実・安全な「CSVファイルを使ったお引っ越し（方法1）」をご利用ください。</li>
+            <li><b>【今後のアップデート】</b>: インターネットを経由しない、安全な完全オフライン暗号化QRコード連携を準備中です。</li>
         </ul>
 
         <div class="tip">
             <b>🛡️ 定期バックアップのススメ</b><br>
-            万が一のパソコンの故障や紛失に備え、月に1回程度<b>「CSV出力」</b>または<b>「クラウドへ保存」</b>を行っておくことを推奨いたします。
+            万が一のパソコンの故障や紛失に備え、定期的に<b>「CSV出力」</b>を行って安全な場所にバックアップを保管しておくことを推奨いたします。
         </div>
         """
         browser.setHtml(html_content)
@@ -149,31 +149,46 @@ class OnDemandCloudDialog(QDialog):
 
 
 class MasterPinSettingDialog(QDialog):
-    def __init__(self, firebase_client, parent=None):
+    def __init__(self, firebase_client, is_initial=False, parent=None):
         super().__init__(parent)
         self.firebase = firebase_client
-        self.setWindowTitle("🔑 予備マスターPINの変更")
-        self.setFixedWidth(420)
+        self.is_initial = is_initial
+        title = "🔑 マスターPINの初回設定" if is_initial else "🔑 マスターPINの変更"
+        self.setWindowTitle(title)
+        self.setFixedWidth(440)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
-        info_label = QLabel(
-            "<b>予備マスターPIN（高セキュリティ解除用）の変更</b><br>"
-            "Windows Helloが使えない環境や会社PCで使う暗証番号（4〜6桁）と、思い出せるヒントを設定します。"
-        )
+        if is_initial:
+            info_text = (
+                "<b>【重要】マスターPIN（暗証番号）を新規設定してください</b><br>"
+                "本アプリを安全にご利用いただくため、4桁以上のマスターPINを設定します。<br>"
+                "※ 設定変更、CSVバックアップ出力、高セキュリティ認証時に使用します。"
+            )
+        else:
+            info_text = (
+                "<b>予備マスターPIN（高セキュリティ解除用）の変更</b><br>"
+                "Windows Helloが使えない環境や会社PCで使う暗証番号（4桁以上）と、思い出せるヒントを設定します。"
+            )
+
+        info_label = QLabel(info_text)
         info_label.setWordWrap(True)
         info_label.setStyleSheet("color: #374151; font-size: 11px;")
         layout.addWidget(info_label)
 
         form = QFormLayout()
-        self.old_pin_input = QLineEdit()
-        self.old_pin_input.setEchoMode(QLineEdit.Password)
-        self.old_pin_input.setPlaceholderText("現在のマスターPIN (初期: 1234)")
+        if not is_initial:
+            self.old_pin_input = QLineEdit()
+            self.old_pin_input.setEchoMode(QLineEdit.Password)
+            self.old_pin_input.setPlaceholderText("現在のマスターPIN")
+            form.addRow("現在のマスターPIN:", self.old_pin_input)
+        else:
+            self.old_pin_input = None
 
         self.new_pin_input = QLineEdit()
         self.new_pin_input.setEchoMode(QLineEdit.Password)
-        self.new_pin_input.setPlaceholderText("新しいマスターPIN (4〜6桁)")
+        self.new_pin_input.setPlaceholderText("新しいマスターPIN (4桁以上)")
 
         self.confirm_pin_input = QLineEdit()
         self.confirm_pin_input.setEchoMode(QLineEdit.Password)
@@ -181,35 +196,41 @@ class MasterPinSettingDialog(QDialog):
 
         self.hint_input = QLineEdit()
         self.hint_input.setText(self.firebase.master_pin_hint)
-        self.hint_input.setPlaceholderText("例: 母親の誕生日の下4桁 / 愛車のナンバー")
+        self.hint_input.setPlaceholderText("例: 生年月日の組み合わせ / 愛車のナンバー")
 
-        form.addRow("現在のマスターPIN:", self.old_pin_input)
-        form.addRow("新しいマスターPIN:", self.new_pin_input)
+        form.addRow("マスターPIN (4桁以上):" if is_initial else "新しいマスターPIN:", self.new_pin_input)
         form.addRow("新しいPIN(確認):", self.confirm_pin_input)
         form.addRow("忘れた時のヒント:", self.hint_input)
         layout.addLayout(form)
 
         btn_box = QHBoxLayout()
-        btn_cancel = QPushButton("キャンセル")
-        btn_cancel.clicked.connect(self.reject)
+        if not is_initial:
+            btn_cancel = QPushButton("キャンセル")
+            btn_cancel.clicked.connect(self.reject)
+            btn_box.addWidget(btn_cancel)
 
-        btn_save = QPushButton("💾 マスターPINを保存")
+        btn_save = QPushButton("💾 設定して開始" if is_initial else "💾 マスターPINを保存")
         btn_save.setStyleSheet("background-color: #0078D4; color: white; font-weight: bold; padding: 6px 14px;")
         btn_save.clicked.connect(self.do_save)
-
-        btn_box.addWidget(btn_cancel)
         btn_box.addWidget(btn_save)
         layout.addLayout(btn_box)
 
+    def reject(self):
+        if self.is_initial:
+            QMessageBox.warning(self, "PIN設定必須", "初回起動時はマスターPINの設定が必要です。")
+            return
+        super().reject()
+
     def do_save(self):
-        old_typed = self.old_pin_input.text().strip()
+        if self.old_pin_input is not None:
+            old_typed = self.old_pin_input.text().strip()
+            if not self.firebase.verify_master_pin(old_typed):
+                QMessageBox.warning(self, "エラー", "現在のマスターPINが正しくありません。")
+                return
+
         new_typed = self.new_pin_input.text().strip()
         confirm_typed = self.confirm_pin_input.text().strip()
         hint_typed = self.hint_input.text().strip()
-
-        if not self.firebase.verify_master_pin(old_typed):
-            QMessageBox.warning(self, "エラー", "現在のマスターPINが正しくありません。")
-            return
 
         if len(new_typed) < 4:
             QMessageBox.warning(self, "エラー", "新しいマスターPINは4桁以上で入力してください。")
@@ -220,7 +241,7 @@ class MasterPinSettingDialog(QDialog):
             return
 
         self.firebase.save_master_pin(new_typed, hint=hint_typed)
-        QMessageBox.information(self, "変更完了", "マスターPINおよびヒントメモを正常に変更保存しました。")
+        QMessageBox.information(self, "設定完了", "マスターPINおよびヒントメモを正常に保存しました。")
         self.accept()
 
 
@@ -257,7 +278,7 @@ class AccountAddDialog(QDialog):
 
         name_layout = QHBoxLayout()
         self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("例: Sansan, マネーフォワード, Amazon")
+        self.name_input.setPlaceholderText("例: サンプルWebサービス, ダミーポータル")
 
         clip_text = QApplication.clipboard().text().strip()
         if is_edit:
@@ -589,6 +610,15 @@ class AccountManagerWindow(QMainWindow):
         event.ignore()
         self.hide()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(100, self.check_initial_pin_setup)
+
+    def check_initial_pin_setup(self):
+        if not self.vault.firebase.is_pin_set():
+            dialog = MasterPinSettingDialog(self.vault.firebase, is_initial=True, parent=self)
+            dialog.exec()
+
     def init_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
@@ -601,12 +631,14 @@ class AccountManagerWindow(QMainWindow):
         self.status_label.setFont(QFont("Segoe UI", 9, QFont.Bold))
         self.status_label.setStyleSheet("color: #059669;")
 
-        btn_cloud_save = QPushButton("☁️ クラウドへ保存")
-        btn_cloud_save.setStyleSheet("background-color: #0078D4; color: white; font-weight: bold; padding: 4px 10px;")
+        btn_cloud_save = QPushButton("☁️ クラウド同期 (停止中)")
+        btn_cloud_save.setStyleSheet("background-color: #6B7280; color: white; padding: 4px 10px;")
+        btn_cloud_save.setToolTip("セキュリティ保護のため停止中。CSVバックアップをご利用ください。")
         btn_cloud_save.clicked.connect(self.on_cloud_backup_clicked)
 
-        btn_cloud_restore = QPushButton("☁️ クラウドから復元")
-        btn_cloud_restore.setStyleSheet("background-color: #0284C7; color: white; font-weight: bold; padding: 4px 10px;")
+        btn_cloud_restore = QPushButton("☁️ クラウド復元 (停止中)")
+        btn_cloud_restore.setStyleSheet("background-color: #6B7280; color: white; padding: 4px 10px;")
+        btn_cloud_restore.setToolTip("セキュリティ保護のため停止中。CSVインポートをご利用ください。")
         btn_cloud_restore.clicked.connect(self.on_cloud_restore_clicked)
 
         btn_help_guide = QPushButton("💡 PCお引っ越し・移行ガイド")
@@ -962,31 +994,23 @@ class AccountManagerWindow(QMainWindow):
         dialog.exec()
 
     def on_cloud_backup_clicked(self):
-        dialog = OnDemandCloudDialog(self.vault.firebase, mode="backup", parent=self)
-        if dialog.exec() == QDialog.Accepted:
-            success, msg = self.vault.firebase.sync_to_cloud_ondemand(
-                email=dialog.user_email,
-                pin=dialog.user_pin,
-                accounts=self.vault.accounts
-            )
-            if success:
-                QMessageBox.information(self, "クラウド保存完了", msg)
-            else:
-                QMessageBox.warning(self, "クラウド保存エラー", msg)
+        QMessageBox.information(
+            self,
+            "クラウド同期機能停止のお知らせ",
+            "【セキュリティ保護のためクラウド同期は停止されています】\n\n"
+            "外部サーバーへの機密データ平文送信リスクを排除するため、Firestore同期は無効化されています。\n"
+            "安全なデータのバックアップには「📤 登録データをCSV出力(バックアップ)」をご利用ください。\n\n"
+            "※ 今後、安全な完全オフライン暗号化QRコード連携へ移行予定です。"
+        )
 
     def on_cloud_restore_clicked(self):
-        dialog = OnDemandCloudDialog(self.vault.firebase, mode="restore", parent=self)
-        if dialog.exec() == QDialog.Accepted:
-            cloud_accs, msg = self.vault.firebase.fetch_from_cloud_ondemand(
-                email=dialog.user_email,
-                pin=dialog.user_pin
-            )
-            if cloud_accs is not None:
-                self.vault.merge_accounts(cloud_accs)
-                self.refresh_table()
-                QMessageBox.information(self, "クラウド復元完了", msg)
-            else:
-                QMessageBox.warning(self, "クラウド復元エラー", msg)
+        QMessageBox.information(
+            self,
+            "クラウド同期機能停止のお知らせ",
+            "【セキュリティ保護のためクラウド同期は停止されています】\n\n"
+            "外部サーバーへの機密データ平文送信リスクを排除するため、Firestore同期は無効化されています。\n"
+            "安全なデータの復元・移行には「📥 CSV一括取り込み」をご利用ください。"
+        )
 
     def update_autostart_button_style(self):
         enabled = is_autostart_enabled()
@@ -1011,7 +1035,8 @@ class AccountManagerWindow(QMainWindow):
             QMessageBox.warning(self, "設定エラー", "スタートアップ設定の変更に失敗しました。")
 
     def open_master_pin_dialog(self):
-        dialog = MasterPinSettingDialog(self.vault.firebase, self)
+        is_init = not self.vault.firebase.is_pin_set()
+        dialog = MasterPinSettingDialog(self.vault.firebase, is_initial=is_init, parent=self)
         dialog.exec()
 
     def export_csv_template(self):
