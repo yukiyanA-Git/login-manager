@@ -3,6 +3,7 @@ import os
 import json
 import csv
 import difflib
+import base64
 import ctypes
 from ctypes import wintypes
 from typing import List, Dict, Optional
@@ -48,6 +49,56 @@ def _dpapi_unprotect(data: bytes) -> bytes:
     finally:
         ctypes.windll.kernel32.LocalFree(out_blob.pbData)
 
+def _normalize_key(data: bytes) -> bytes:
+    """
+    Unwraps DPAPI / base64 layers and validates that the result
+    is strictly a 44-character urlsafe-base64 encoded Fernet key (32 bytes decoded).
+    Prevents double-wrapping, raw/wrapped confusion, and whitespace issues.
+    """
+    current = data.strip()
+
+    # Unwrap any DPAPI layers (guards against potential multiple-wrapper edge cases)
+    for _ in range(3):
+        if current.startswith(b"DPAPI:"):
+            try:
+                current = _dpapi_unprotect(current[6:]).strip()
+            except Exception as e:
+                print(f"DPAPI unprotect attempt error: {e}")
+                break
+        else:
+            break
+
+    # If it is already a valid 44-byte Fernet key
+    try:
+        decoded = base64.urlsafe_b64decode(current)
+        if len(decoded) == 32 and len(current) == 44:
+            return current
+    except Exception:
+        pass
+
+    # Handle case where entire content was base64-encoded string containing 'DPAPI:...'
+    try:
+        b64_unpacked = base64.b64decode(current)
+        if b64_unpacked.startswith(b"DPAPI:"):
+            unwrapped = _dpapi_unprotect(b64_unpacked[6:]).strip()
+            decoded = base64.urlsafe_b64decode(unwrapped)
+            if len(decoded) == 32 and len(unwrapped) == 44:
+                return unwrapped
+    except Exception:
+        pass
+
+    # Fallback normalization: urlsafe_b64decode and re-encode to exact 44 bytes
+    try:
+        decoded = base64.urlsafe_b64decode(current)
+        if len(decoded) == 32:
+            return base64.urlsafe_b64encode(decoded)
+    except Exception as e:
+        raise ValueError(
+            f"Fernet key normalization failed (len={len(current)}): Key is not 32 url-safe base64 bytes. Error: {e}"
+        )
+
+    raise ValueError(f"Fernet key normalization failed: length is {len(current)}, expected 44 urlsafe base64 chars (32 bytes).")
+
 DATA_DIR = get_persistent_data_dir()
 KEY_FILE = os.path.join(DATA_DIR, "vault_key.key")
 DATA_FILE = os.path.join(DATA_DIR, "vault_data.json")
@@ -61,42 +112,50 @@ class CryptoVault:
         self.load_vault()
 
     def _save_protected_key(self, raw_key: bytes):
+        clean_key = _normalize_key(raw_key)
         try:
-            protected_data = b"DPAPI:" + _dpapi_protect(raw_key)
+            protected_data = b"DPAPI:" + _dpapi_protect(clean_key)
             with open(KEY_FILE, "wb") as f:
                 f.write(protected_data)
         except Exception as e:
-            print(f"Warning: Failed to protect key with DPAPI, saving raw key fallback: {e}")
+            print(f"Warning: Failed to protect key with DPAPI, saving clean key fallback: {e}")
             with open(KEY_FILE, "wb") as f:
-                f.write(raw_key)
+                f.write(clean_key)
 
     def _get_or_create_key(self) -> bytes:
+        # Case 1: Primary KEY_FILE in persistent AppData
         if os.path.exists(KEY_FILE):
             with open(KEY_FILE, "rb") as f:
                 content = f.read()
-            if content.startswith(b"DPAPI:"):
-                try:
-                    return _dpapi_unprotect(content[6:])
-                except Exception as e:
-                    print(f"Error decrypting DPAPI key: {e}")
-                    raise
-            else:
-                # Legacy unencrypted key: migrate to DPAPI protected key
-                raw_key = content
-                self._save_protected_key(raw_key)
-                return raw_key
+            clean_key = _normalize_key(content)
+            # Ensure it is properly saved with DPAPI: prefix if it was in plain format
+            if not content.startswith(b"DPAPI:"):
+                self._save_protected_key(clean_key)
+            return clean_key
 
+        # Case 2: Legacy key path next to executable
         exe_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(__file__)
         legacy_key_path = os.path.join(exe_dir, "vault_key.key")
         if os.path.exists(legacy_key_path):
             with open(legacy_key_path, "rb") as f:
-                raw_key = f.read()
-            self._save_protected_key(raw_key)
-            return raw_key
+                legacy_content = f.read()
+            clean_key = _normalize_key(legacy_content)
+            self._save_protected_key(clean_key)
+            return clean_key
 
-        raw_key = Fernet.generate_key()
-        self._save_protected_key(raw_key)
-        return raw_key
+        # Case 3: Key does not exist anywhere.
+        # CRITICAL DATA SAFETY GUARD: Never generate a new key if encrypted vault_data.json exists!
+        if os.path.exists(DATA_FILE) and os.path.getsize(DATA_FILE) > 0:
+            raise RuntimeError(
+                f"CRITICAL DATA SAFETY ERROR: Encrypted vault data exists ({DATA_FILE}) but vault_key.key was not found!\n"
+                "Refusing to generate a new key to prevent orphaning/losing saved passwords.\n"
+                "Please restore vault_key.key from backup."
+            )
+
+        # Fresh installation only
+        new_key = Fernet.generate_key()
+        self._save_protected_key(new_key)
+        return new_key
 
     def _get_default_sample_accounts(self) -> List[Dict]:
         return [
